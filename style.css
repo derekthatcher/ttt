@@ -255,7 +255,7 @@ h1 {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 20px;
     pointer-events: none;
 }
 
