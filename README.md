@@ -1,10 +1,21 @@
-3d Tic Tac Toe 
+# 3D Tic Tac Toe
 
-The most 3-in-a-rows wins.
+A static 3×3×3 Tic Tac Toe game built with vanilla HTML, CSS, and JavaScript (ready for GitHub Pages).
 
-X goes first.
+## Rules
 
-Has a basic random computer player, hit the little checkbox on the bottom right.
+- Play across three stacked 3×3 layers (`Top`, `Mid`, `Bot` — 27 cells total).
+- There are **49 possible 3-in-a-row lines** (horizontal rows/columns, vertical pillars, planar diagonals, and 4 main space diagonals).
+- The game continues until all 27 cells are filled. **The player with the most 3-in-a-rows wins.**
 
-Todo - fix computer player and stop human clicking when computer thinking.
+## Features
 
+- **2 Players or vs Computer**: Toggle `Play Computer` and pick `Easy`, `Medium`, or `Hard` (2-ply / endgame 3-ply alpha-beta lookahead).
+- **First-Player Control**: Choose `Alternate` (swaps starter each game to balance the 14-vs-13 move advantage), `X`, or `O`.
+- **3D Visual Aids**:
+  - Distinct colors for **X** and **O** plus a ring on the latest move.
+  - **Column hover guide** highlights the aligned `(x, z)` cells on the other two layers.
+  - **Score line highlighter**: hover or click Player X's or Player O's score card to highlight all of their completed 3-in-a-rows across the 3 layers.
+- **Session Storage**:
+  - Automatically saves your in-progress board across accidental page refreshes.
+  - Tracks up to 15 completed games in **This Session** along with a live `X / O / Draws` tally.

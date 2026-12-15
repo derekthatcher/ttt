@@ -1,358 +1,982 @@
-const scores = { X: 0, O: 0 };
-const winningLines3D = [];
-let currentPlayer = 'X';
-let aiPlayer = false; // if true ai player plays 'O'
-const aiPlayCheckbox = document.getElementById('aiPlay');
-const gridContainer = document.getElementById('grids');
-let grids = [];
-initialise();
-createWinStates();
+'use strict';
 
-function initialise() {
-    currentPlayer = 'X';
-    scores.O = 0;
-    scores.X = 0;
-    gridContainer.innerHTML = "";
-    grids = Array.from({ length: 3 }, () =>
+const LAYER_NAMES = ['Top', 'Middle', 'Bottom'];
+const STORAGE_KEYS = {
+    RECENT_GAMES: 'ttt3d_recent_games',
+    ACTIVE_GAME: 'ttt3d_active_game'
+};
+const MAX_RECENT_GAMES = 15;
+const AI_DELAY_MS = 260;
+
+/**
+ * Build all 49 winning lines in a 3x3x3 cube using [y, z, x] coordinates:
+ * y = layer (0 Top .. 2 Bot), z = row (0 Back .. 2 Front), x = col (0 Left .. 2 Right).
+ */
+function createWinStates() {
+    const lines = [];
+
+    // 1. Along X-axis (rows within each layer): 3 layers * 3 rows = 9
+    for (let y = 0; y < 3; y++) {
+        for (let z = 0; z < 3; z++) {
+            lines.push([[y, z, 0], [y, z, 1], [y, z, 2]]);
+        }
+    }
+
+    // 2. Along Z-axis (columns within each layer): 3 layers * 3 cols = 9
+    for (let y = 0; y < 3; y++) {
+        for (let x = 0; x < 3; x++) {
+            lines.push([[y, 0, x], [y, 1, x], [y, 2, x]]);
+        }
+    }
+
+    // 3. Along Y-axis (vertical pillars across layers): 3 rows * 3 cols = 9
+    for (let z = 0; z < 3; z++) {
+        for (let x = 0; x < 3; x++) {
+            lines.push([[0, z, x], [1, z, x], [2, z, x]]);
+        }
+    }
+
+    // 4. Diagonals within each horizontal layer (XZ planes): 3 * 2 = 6
+    for (let y = 0; y < 3; y++) {
+        lines.push([[y, 0, 0], [y, 1, 1], [y, 2, 2]]);
+        lines.push([[y, 0, 2], [y, 1, 1], [y, 2, 0]]);
+    }
+
+    // 5. Diagonals within each vertical YZ plane (fixed x): 3 * 2 = 6
+    for (let x = 0; x < 3; x++) {
+        lines.push([[0, 0, x], [1, 1, x], [2, 2, x]]);
+        lines.push([[0, 2, x], [1, 1, x], [2, 0, x]]);
+    }
+
+    // 6. Diagonals within each vertical YX plane (fixed z): 3 * 2 = 6
+    for (let z = 0; z < 3; z++) {
+        lines.push([[0, z, 0], [1, z, 1], [2, z, 2]]);
+        lines.push([[0, z, 2], [1, z, 1], [2, z, 0]]);
+    }
+
+    // 7. Space diagonals through the cube center [1, 1, 1]: 4
+    lines.push([[0, 0, 0], [1, 1, 1], [2, 2, 2]]);
+    lines.push([[0, 0, 2], [1, 1, 1], [2, 2, 0]]);
+    lines.push([[0, 2, 0], [1, 1, 1], [2, 0, 2]]);
+    lines.push([[0, 2, 2], [1, 1, 1], [2, 0, 0]]);
+
+    return lines;
+}
+
+const WINNING_LINES = createWinStates();
+
+function buildCellLineIndex(lines) {
+    const index = Array.from({ length: 3 }, () =>
+        Array.from({ length: 3 }, () =>
+            Array.from({ length: 3 }, () => [])
+        )
+    );
+    for (let i = 0; i < lines.length; i++) {
+        for (const [y, z, x] of lines[i]) {
+            index[y][z][x].push(i);
+        }
+    }
+    return index;
+}
+
+const CELL_LINES = buildCellLineIndex(WINNING_LINES);
+const POSITIONAL_WEIGHTS = CELL_LINES.map((layer) =>
+    layer.map((row) => row.map((lineIndices) => lineIndices.length))
+);
+
+function createEmptyBoard() {
+    return Array.from({ length: 3 }, () =>
         Array.from({ length: 3 }, () => Array(3).fill(''))
     );
-    printGrids();
 }
 
-function printGrids() {
-    // y is vertical (layers), x is horizontal, z is coming forward
+function getEmptyCells(board) {
+    const empty = [];
     for (let y = 0; y < 3; y++) {
-        const grid = document.createElement('div');
-        grid.className = 'grid';
         for (let z = 0; z < 3; z++) {
             for (let x = 0; x < 3; x++) {
-                const cell = document.createElement('div');
-                cell.className = 'cell';
-                cell.dataset.z = z;
-                cell.dataset.x = x;
-                cell.dataset.y = y;
-                cell.addEventListener('click', handleCellClick);
-                grid.appendChild(cell);
-            }
-        }
-        gridContainer.appendChild(grid);
-    }
-}
-
-aiPlayCheckbox.addEventListener('change', function () {
-    // toggle aiplayer
-    aiPlayer = this.checked;
-    //todo: reset board and grids.
-    initialise();
-});
-
-function handleCellClick(event) {
-    const cell = event.target;
-    //console.log(cell);
-    const z = Number(cell.dataset.z);
-    const x = Number(cell.dataset.x);
-    const y = Number(cell.dataset.y);
-
-
-    // Prevent overwriting a cell
-    if (grids[y][x][z] !== '') {
-        return;
-    }
-    // Update cell and grid state
-    cell.textContent = currentPlayer;
-    grids[y][x][z] = currentPlayer;
-
-    // Check for 3-in-a-row
-    checkForWin([y, x, z], currentPlayer);
-
-    if (aiPlayer) {
-        // if ai player then make ai move straight away.
-        setTimeout(() => {
-            aiBestMove();
-            console.log("ai play");
-        }, 200); // 800ms delay
-        // no need to switch player.
-    } else {
-        // Switch player
-        currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
-        console.log("Next go: ", currentPlayer);
-    }
-}
-
-function aiMove() {
-    // ai player make move for 'O'
-    // random at first?
-    // Keep track of visited cells to prevent infinite loops if grid is full
-    const totalCells = 27;
-    let attempts = 0;
-
-    while (attempts < totalCells) { // Limit attempts to prevent infinite loop on full grid
-        const x = getRandomInt(0, 2);
-        const y = getRandomInt(0, 2);
-        const z = getRandomInt(0, 2);
-
-        if (grids[y][x][z] === '') {
-            console.log({ y, x, z }); // Found an empty cell!
-            // add 'O' to grids
-            grids[y][x][z] = 'O';
-            // find cell on screen, add 'O'
-            const aiCell = document.querySelector(`div.cell[data-x="${x}"][data-y="${y}"][data-z="${z}"]`);
-            aiCell.textContent = 'O';
-            // check for winning position
-            checkForWin([y, x, z], 'O');
-            // jump out of while loop.
-            attempts = totalCells;
-        }
-        attempts++;
-    }
-}
-
-function getRandomInt(min, max) {
-    min = Math.ceil(min);
-    max = Math.floor(max);
-    return Math.floor(Math.random() * (max - min + 1)) + min;
-}
-
-function createWinStates() {
-    // Define all 49 possible winning lines using [z, y, x] coordinates
-    // 1. Lines along X-axis (rows within each grid) - 3 grids * 3 rows = 9 lines
-    for (let z = 0; z < 3; z++) {
-        for (let y = 0; y < 3; y++) {
-            winningLines3D.push([[z, y, 0], [z, y, 1], [z, y, 2]]);
-        }
-    }
-
-    // 2. Lines along Y-axis (columns within each grid) - 3 grids * 3 columns = 9 lines
-    for (let z = 0; z < 3; z++) {
-        for (let x = 0; x < 3; x++) {
-            winningLines3D.push([[z, 0, x], [z, 1, x], [z, 2, x]]);
-        }
-    }
-
-    // 3. Lines along Z-axis (vertical lines through the grids) - 3 rows * 3 columns = 9 lines
-    for (let y = 0; y < 3; y++) {
-        for (let x = 0; x < 3; x++) {
-            winningLines3D.push([[0, y, x], [1, y, x], [2, y, x]]);
-        }
-    }
-
-    // 4. Diagonals within each XY plane (2D diagonals) - 3 grids * 2 diagonals = 6 lines
-    for (let z = 0; z < 3; z++) {
-        winningLines3D.push([[z, 0, 0], [z, 1, 1], [z, 2, 2]]); // Top-left to bottom-right
-        winningLines3D.push([[z, 0, 2], [z, 1, 1], [z, 2, 0]]); // Top-right to bottom-left
-    }
-
-    // 5. Diagonals within each XZ plane (slice diagonals when looking from front/back) - 3 columns * 2 diagonals = 6 lines
-    for (let x = 0; x < 3; x++) {
-        winningLines3D.push([[0, 0, x], [1, 1, x], [2, 2, x]]); // Front-top to back-bottom
-        winningLines3D.push([[0, 2, x], [1, 1, x], [2, 0, x]]); // Front-bottom to back-top
-    }
-
-    // 6. Diagonals within each YZ plane (slice diagonals when looking from side) - 3 rows * 2 diagonals = 6 lines
-    for (let y = 0; y < 3; y++) {
-        winningLines3D.push([[0, y, 0], [1, y, 1], [2, y, 2]]); // Left-front to right-back
-        winningLines3D.push([[0, y, 2], [1, y, 1], [2, y, 0]]); // Right-front to left-back
-    }
-
-    // 7. Space Diagonals (main 3D diagonals) - 4 lines
-    winningLines3D.push([[0, 0, 0], [1, 1, 1], [2, 2, 2]]); // Corner to opposite corner
-    winningLines3D.push([[0, 0, 2], [1, 1, 1], [2, 2, 0]]); // Corner to opposite corner
-    winningLines3D.push([[0, 2, 0], [1, 1, 1], [2, 0, 2]]); // Corner to opposite corner
-    winningLines3D.push([[0, 2, 2], [1, 1, 1], [2, 0, 0]]); // Corner to opposite corner
-    //console.log(winningLines3D);
-}
-
-function addPulseEffect(cellElement, currentPlayer) {
-    if (cellElement) {
-        if (currentPlayer == 'X') {
-            // Remove the class first to allow the animation to re-trigger if already present
-            // This is important if you want to pulse the same cell multiple times
-            cellElement.classList.remove('pulseY');
-
-            // Force a reflow/repaint to ensure the animation restarts
-            void cellElement.offsetWidth;
-
-            // Add the class to trigger the animation
-            cellElement.classList.add('pulseY');
-
-            // The animation duration is 1s, so we'll remove it slightly after.
-            setTimeout(() => {
-                cellElement.classList.remove('pulseY');
-            }, 2100); // Slightly longer than the animation duration
-        } else {
-            // Remove the class first to allow the animation to re-trigger if already present
-            // This is important if you want to pulse the same cell multiple times
-            cellElement.classList.remove('pulseG');
-
-            // Force a reflow/repaint to ensure the animation restarts
-            void cellElement.offsetWidth;
-
-            // Add the class to trigger the animation
-            cellElement.classList.add('pulseG');
-
-            // The animation duration is 1s, so we'll remove it slightly after.
-            setTimeout(() => {
-                cellElement.classList.remove('pulseG');
-            }, 2100); // Slightly longer than the animation duration
-        }
-    }
-}
-
-function arraysEqual(a, b) {
-    // are the two arrays equal
-    if (a === b) return true;
-    if (a == null || b == null) return false;
-    if (a.length !== b.length) return false;
-
-    for (var i = 0; i < a.length; ++i) {
-        if (a[i] !== b[i]) return false;
-    }
-    return true;
-}
-
-function checkForWin(playedCell, currentPlayer) {
-    scores.X = 0;
-    scores.O = 0;
-
-    // loop through winning lines, and count all that have same character.
-    for (const line3D of winningLines3D) {
-        const coord1 = line3D[0];
-        const coord2 = line3D[1];
-        const coord3 = line3D[2];
-        let justPlayed = false;
-        if (arraysEqual(line3D[0], playedCell) || arraysEqual(line3D[1], playedCell) || arraysEqual(line3D[2], playedCell)) {
-            justPlayed = true;
-        }
-
-        // y, x, z of the three in a rows
-        const y1 = coord1[0];
-        const x1 = coord1[1];
-        const z1 = coord1[2];
-
-        const y2 = coord2[0];
-        const x2 = coord2[1];
-        const z2 = coord2[2];
-
-        const y3 = coord3[0];
-        const x3 = coord3[1];
-        const z3 = coord3[2];
-
-        const val1 = grids[y1][x1][z1];
-        const val2 = grids[y2][x2][z2];
-        const val3 = grids[y3][x3][z3];
-
-        if (val1 && val1 === val2 && val1 === val3) {
-            scores[val1]++;
-            // now pulse winning rows - change to only when includes last placement.
-            if (justPlayed) {
-                const t1 = document.querySelector(`div.cell[data-x="${x1}"][data-y="${y1}"][data-z="${z1}"]`);
-                addPulseEffect(t1, currentPlayer);
-                const t2 = document.querySelector(`div.cell[data-x="${x2}"][data-y="${y2}"][data-z="${z2}"]`);
-                addPulseEffect(t2, currentPlayer);
-                const t3 = document.querySelector(`div.cell[data-x="${x3}"][data-y="${y3}"][data-z="${z3}"]`);
-                addPulseEffect(t3, currentPlayer);
-            }
-        }
-    }
-
-    // Update scoreboard
-    document.getElementById('scoreX').textContent = scores.X;
-    document.getElementById('scoreO').textContent = scores.O;
-    document.getElementById('scoreX').classList.remove("winner");
-    document.getElementById('scoreO').classList.remove("winner");
-    if (scores.X > scores.O) {
-        document.getElementById('scoreX').classList.add("winner");
-    } else if (scores.O > scores.X) {
-        document.getElementById('scoreO').classList.add("winner");
-    }
-}
-
-function aiBestMove() {
-    /* - could add depth to this - look n moves ahead.
-    * Go through each empty cell and find the one that give the best score (=+1,2,3 rows for AI)
-    * if no score availible look for reverse, best score for 'X' and then block.
-    * else randomly select the best other cell: mega centre -> corner -> center side - >edge 
-    */
-    let bestScore = -10;
-    let bestMove = { y: 0, x: 0, z: 0 };
-    for (let y = 0; y < 3; y++) {
-        for (let x = 0; x < 3; x++) {
-            for (let z = 0; z < 3; z++) {
-                if (grids[y][x][z] === '') {
-                    let scoreO = checkMove({ y: y, x: x, z: z }, 'O');
-                    let scoreX = checkMove({ y: y, x: x, z: z }, 'X');
-                    if (scoreO > bestScore) {
-                        bestScore = scoreO;
-                        bestMove.y = y;
-                        bestMove.x = x;
-                        bestMove.z = z;
-                    } else if (scoreX > bestScore) {
-                        bestScore = scoreX;
-                        bestMove.y = y;
-                        bestMove.x = x;
-                        bestMove.z = z;
-                        console.log("defense:",scoreX);
-                    }
+                if (board[y][z][x] === '') {
+                    empty.push([y, z, x]);
                 }
             }
         }
     }
-    if (bestScore > -5) {
-        grids[bestMove.y][bestMove.x][bestMove.z] = 'O';
-        const aiCell = document.querySelector(`div.cell[data-x="${bestMove.x}"][data-y="${bestMove.y}"][data-z="${bestMove.z}"]`);
-        aiCell.textContent = 'O';
-        console.log("best score: ",bestScore, bestMove.y, bestMove.x, bestMove.z);
-        // check for winning position
-        checkForWin([bestMove.y, bestMove.x, bestMove.z], 'O');
-    } else {
-        aiMove(); // random.
-        console.log("ai move");
-    }
-
-    //is still X's go.
+    return empty;
 }
 
-/* from game board, move={ y: 0, x: 0, z: 0 } and player 'X' or 'O' return point increase that move makes.  */
-function checkMove(move, player) {
-    let scoretemp = { X: 0, O: 0 };
-    let gameboard = [];
-    for (let y = 0; y < grids.length; y++) {
-        gameboard[y] = [];
-        for (let x = 0; x < grids[y].length; x++) {
-            gameboard[y][x] = [];
-            for (let z = 0; z < grids[y][x].length; z++) {
-                gameboard[y][x][z] = grids[y][x][z]; // Copy the primitive value
+function computeBoardScores(board) {
+    const scores = { X: 0, O: 0 };
+    const completedLines = { X: [], O: [] };
+
+    for (const line of WINNING_LINES) {
+        const [a, b, c] = line;
+        const v1 = board[a[0]][a[1]][a[2]];
+        if (v1 && v1 === board[b[0]][b[1]][b[2]] && v1 === board[c[0]][c[1]][c[2]]) {
+            scores[v1]++;
+            completedLines[v1].push(line);
+        }
+    }
+
+    return { scores, completedLines };
+}
+
+function getCompletedLinesThrough(board, y, z, x, player) {
+    const matched = [];
+    for (const lineIdx of CELL_LINES[y][z][x]) {
+        const line = WINNING_LINES[lineIdx];
+        const [a, b, c] = line;
+        if (
+            board[a[0]][a[1]][a[2]] === player &&
+            board[b[0]][b[1]][b[2]] === player &&
+            board[c[0]][c[1]][c[2]] === player
+        ) {
+            matched.push(line);
+        }
+    }
+    return matched;
+}
+
+function countNewLines(board, y, z, x, player) {
+    let count = 0;
+    for (const lineIdx of CELL_LINES[y][z][x]) {
+        const line = WINNING_LINES[lineIdx];
+        let matches = true;
+        for (const [ly, lz, lx] of line) {
+            if (ly === y && lz === z && lx === x) {
+                continue;
+            }
+            if (board[ly][lz][lx] !== player) {
+                matches = false;
+                break;
+            }
+        }
+        if (matches) {
+            count++;
+        }
+    }
+    return count;
+}
+
+function evaluateCellHeuristic(board, y, z, x, aiChar, humanChar) {
+    let aiGain = 0;
+    let humanBlock = 0;
+    let openAi2 = 0;
+    let denyHuman1 = 0;
+    let freshLines = 0;
+
+    for (const lineIdx of CELL_LINES[y][z][x]) {
+        const line = WINNING_LINES[lineIdx];
+        let aiCount = 0;
+        let humanCount = 0;
+
+        for (const [ly, lz, lx] of line) {
+            if (ly === y && lz === z && lx === x) {
+                continue;
+            }
+            const val = board[ly][lz][lx];
+            if (val === aiChar) {
+                aiCount++;
+            } else if (val === humanChar) {
+                humanCount++;
+            }
+        }
+
+        if (humanCount === 0) {
+            if (aiCount === 2) {
+                aiGain++;
+            } else if (aiCount === 1) {
+                openAi2++;
+            } else {
+                freshLines++;
+            }
+        } else if (aiCount === 0) {
+            if (humanCount === 2) {
+                humanBlock++;
+            } else if (humanCount === 1) {
+                denyHuman1++;
             }
         }
     }
-    gameboard[move.y][move.x][move.z] = player;
-    // loop through winning lines, and count all that have same character.
-    for (const line3D of winningLines3D) {
-        const coord1 = line3D[0];
-        const coord2 = line3D[1];
-        const coord3 = line3D[2];
 
-        // y, x, z of the three in a rows
-        const y1 = coord1[0];
-        const x1 = coord1[1];
-        const z1 = coord1[2];
+    return (
+        aiGain * 10 +
+        humanBlock * 9.5 +
+        openAi2 * 1.2 +
+        denyHuman1 * 0.6 +
+        freshLines * 0.05 +
+        POSITIONAL_WEIGHTS[y][z][x] * 0.15
+    );
+}
 
-        const y2 = coord2[0];
-        const x2 = coord2[1];
-        const z2 = coord2[2];
+function evaluateBoard(board, aiChar, humanChar) {
+    let total = 0;
+    for (const line of WINNING_LINES) {
+        let aiCount = 0;
+        let humanCount = 0;
+        for (const [y, z, x] of line) {
+            const val = board[y][z][x];
+            if (val === aiChar) {
+                aiCount++;
+            } else if (val === humanChar) {
+                humanCount++;
+            }
+        }
 
-        const y3 = coord3[0];
-        const x3 = coord3[1];
-        const z3 = coord3[2];
-
-        const val1 = gameboard[y1][x1][z1];
-        const val2 = gameboard[y2][x2][z2];
-        const val3 = gameboard[y3][x3][z3];
-
-        if (val1 && val1 === val2 && val1 === val3) {
-            scoretemp[val1]++;
+        if (aiCount > 0 && humanCount > 0) {
+            continue;
+        }
+        if (aiCount === 3) {
+            total += 100;
+        } else if (aiCount === 2) {
+            total += 12;
+        } else if (aiCount === 1) {
+            total += 2;
+        } else if (humanCount === 3) {
+            total -= 100;
+        } else if (humanCount === 2) {
+            total -= 12;
+        } else if (humanCount === 1) {
+            total -= 2;
         }
     }
-    // return difference in actual score to temp score for player.
-    return scoretemp[player] - scores[player];
+    return total;
+}
+
+function pickRandomItem(items) {
+    return items[Math.floor(Math.random() * items.length)];
+}
+
+function orderedMovesFor(board, activeChar, opponentChar) {
+    const empty = getEmptyCells(board);
+    const scored = empty.map(([y, z, x]) => ({
+        coord: [y, z, x],
+        priority: evaluateCellHeuristic(board, y, z, x, activeChar, opponentChar)
+    }));
+    scored.sort((a, b) => b.priority - a.priority);
+    return scored;
+}
+
+function minimaxAlphaBeta(board, depth, alpha, beta, maximizing, aiChar, humanChar) {
+    const empty = getEmptyCells(board);
+    if (depth === 0 || empty.length === 0) {
+        return evaluateBoard(board, aiChar, humanChar);
+    }
+
+    if (maximizing) {
+        const candidates = orderedMovesFor(board, aiChar, humanChar);
+        let best = -Infinity;
+        for (const { coord } of candidates) {
+            const [y, z, x] = coord;
+            board[y][z][x] = aiChar;
+            const value = minimaxAlphaBeta(board, depth - 1, alpha, beta, false, aiChar, humanChar);
+            board[y][z][x] = '';
+            if (value > best) {
+                best = value;
+            }
+            if (best > alpha) {
+                alpha = best;
+            }
+            if (beta <= alpha) {
+                break;
+            }
+        }
+        return best;
+    }
+
+    const candidates = orderedMovesFor(board, humanChar, aiChar);
+    let best = Infinity;
+    for (const { coord } of candidates) {
+        const [y, z, x] = coord;
+        board[y][z][x] = humanChar;
+        const value = minimaxAlphaBeta(board, depth - 1, alpha, beta, true, aiChar, humanChar);
+        board[y][z][x] = '';
+        if (value < best) {
+            best = value;
+        }
+        if (best < beta) {
+            beta = best;
+        }
+        if (beta <= alpha) {
+            break;
+        }
+    }
+    return best;
+}
+
+function chooseAiMove(board, difficulty = 'medium', aiChar = 'O') {
+    const humanChar = aiChar === 'O' ? 'X' : 'O';
+    const empty = getEmptyCells(board);
+    if (empty.length === 0) {
+        return null;
+    }
+
+    if (difficulty === 'easy') {
+        let bestGain = 0;
+        let winningMoves = [];
+        for (const [y, z, x] of empty) {
+            const gain = countNewLines(board, y, z, x, aiChar);
+            if (gain > bestGain) {
+                bestGain = gain;
+                winningMoves = [[y, z, x]];
+            } else if (gain > 0 && gain === bestGain) {
+                winningMoves.push([y, z, x]);
+            }
+        }
+        return winningMoves.length > 0 ? pickRandomItem(winningMoves) : pickRandomItem(empty);
+    }
+
+    if (difficulty === 'hard') {
+        const searchDepth = empty.length <= 7 ? 3 : 2;
+        const candidates = orderedMovesFor(board, aiChar, humanChar);
+        let bestValue = -Infinity;
+        let topMoves = [];
+
+        for (const { coord } of candidates) {
+            const [y, z, x] = coord;
+            board[y][z][x] = aiChar;
+            const value = minimaxAlphaBeta(
+                board,
+                searchDepth - 1,
+                -Infinity,
+                Infinity,
+                false,
+                aiChar,
+                humanChar
+            );
+            board[y][z][x] = '';
+
+            if (value > bestValue + 0.001) {
+                bestValue = value;
+                topMoves = [coord];
+            } else if (Math.abs(value - bestValue) <= 0.001) {
+                topMoves.push(coord);
+            }
+        }
+        return pickRandomItem(topMoves);
+    }
+
+    // Medium: heuristic evaluation with positional tie-breaking
+    let bestScore = -Infinity;
+    let bestMoves = [];
+    for (const [y, z, x] of empty) {
+        const score = evaluateCellHeuristic(board, y, z, x, aiChar, humanChar);
+        if (score > bestScore + 0.01) {
+            bestScore = score;
+            bestMoves = [[y, z, x]];
+        } else if (Math.abs(score - bestScore) <= 0.01) {
+            bestMoves.push([y, z, x]);
+        }
+    }
+    return pickRandomItem(bestMoves);
+}
+
+/* ---------------- Browser Controller & Session Storage ---------------- */
+
+function safeGetSession(key) {
+    try {
+        const raw = window.sessionStorage.getItem(key);
+        return raw ? JSON.parse(raw) : null;
+    } catch (_err) {
+        return null;
+    }
+}
+
+function safeSetSession(key, value) {
+    try {
+        window.sessionStorage.setItem(key, JSON.stringify(value));
+    } catch (_err) {
+        // Ignore storage errors (e.g. private browsing restrictions)
+    }
+}
+
+function safeRemoveSession(key) {
+    try {
+        window.sessionStorage.removeItem(key);
+    } catch (_err) {
+        // Ignore
+    }
+}
+
+function initApp() {
+    const dom = {
+        grids: document.getElementById('grids'),
+        statusBanner: document.getElementById('statusBanner'),
+        aiPlay: document.getElementById('aiPlay'),
+        difficultyWrap: document.getElementById('difficultyWrap'),
+        aiDifficulty: document.getElementById('aiDifficulty'),
+        firstPlayerSelect: document.getElementById('firstPlayerSelect'),
+        newGameBtn: document.getElementById('newGameBtn'),
+        scoreCardX: document.getElementById('scoreCardX'),
+        scoreCardO: document.getElementById('scoreCardO'),
+        labelO: document.getElementById('labelO'),
+        scoreX: document.getElementById('scoreX'),
+        scoreO: document.getElementById('scoreO'),
+        tallyX: document.getElementById('tallyX'),
+        tallyO: document.getElementById('tallyO'),
+        tallyDraw: document.getElementById('tallyDraw'),
+        recentGamesList: document.getElementById('recentGamesList'),
+        clearHistoryBtn: document.getElementById('clearHistoryBtn')
+    };
+
+    const state = {
+        board: createEmptyBoard(),
+        currentPlayer: 'X',
+        startingPlayer: 'X',
+        starterMode: 'alternate',
+        nextAlternateStarter: 'X',
+        aiPlayer: false,
+        aiDifficulty: 'medium',
+        moveCount: 0,
+        lastMove: null,
+        gameOver: false,
+        isAiThinking: false,
+        aiTimerId: null,
+        scores: { X: 0, O: 0 },
+        completedLines: { X: [], O: [] },
+        pinnedHighlight: null,
+        hoveredHighlight: null
+    };
+
+    const cellElements = Array.from({ length: 3 }, () =>
+        Array.from({ length: 3 }, () => Array(3).fill(null))
+    );
+
+    function clearPendingAi() {
+        if (state.aiTimerId !== null) {
+            clearTimeout(state.aiTimerId);
+            state.aiTimerId = null;
+        }
+        state.isAiThinking = false;
+    }
+
+    function playerName(player) {
+        if (player === 'O' && state.aiPlayer) {
+            return 'Computer (O)';
+        }
+        return `Player ${player}`;
+    }
+
+    function syncControlsUI() {
+        dom.aiPlay.checked = state.aiPlayer;
+        dom.difficultyWrap.hidden = !state.aiPlayer;
+        dom.aiDifficulty.value = state.aiDifficulty;
+        dom.firstPlayerSelect.value = state.starterMode;
+        dom.labelO.textContent = state.aiPlayer ? 'Computer (O)' : 'Player O';
+    }
+
+    function createBoardDOM() {
+        dom.grids.innerHTML = '';
+
+        for (let y = 0; y < 3; y++) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'layer-wrapper';
+
+            const label = document.createElement('span');
+            label.className = 'layer-label';
+            label.textContent = LAYER_NAMES[y];
+            wrapper.appendChild(label);
+
+            const grid = document.createElement('div');
+            grid.className = 'grid';
+
+            for (let z = 0; z < 3; z++) {
+                for (let x = 0; x < 3; x++) {
+                    const cell = document.createElement('button');
+                    cell.type = 'button';
+                    cell.className = 'cell';
+                    cell.dataset.y = String(y);
+                    cell.dataset.z = String(z);
+                    cell.dataset.x = String(x);
+                    cell.setAttribute('aria-label', `${LAYER_NAMES[y]} layer, row ${z + 1}, column ${x + 1}`);
+
+                    cell.addEventListener('click', () => handleCellClick(y, z, x));
+                    cell.addEventListener('mouseenter', () => showColumnGuide(y, z, x));
+                    cell.addEventListener('animationend', (event) => {
+                        if (event.animationName === 'cell-pulse-x' || event.animationName === 'cell-pulse-o') {
+                            cell.classList.remove('pulse-x', 'pulse-o');
+                        }
+                    });
+
+                    cellElements[y][z][x] = cell;
+                    grid.appendChild(cell);
+                }
+            }
+
+            wrapper.appendChild(grid);
+            dom.grids.appendChild(wrapper);
+        }
+
+        dom.grids.addEventListener('mouseleave', clearColumnGuide);
+    }
+
+    function showColumnGuide(hoveredY, z, x) {
+        clearColumnGuide();
+        for (let y = 0; y < 3; y++) {
+            if (y !== hoveredY) {
+                cellElements[y][z][x].classList.add('col-guide');
+            }
+        }
+    }
+
+    function clearColumnGuide() {
+        for (let y = 0; y < 3; y++) {
+            for (let z = 0; z < 3; z++) {
+                for (let x = 0; x < 3; x++) {
+                    cellElements[y][z][x].classList.remove('col-guide');
+                }
+            }
+        }
+    }
+
+    function triggerCellPulse(cellEl, player) {
+        cellEl.classList.remove('pulse-x', 'pulse-o');
+        void cellEl.offsetWidth;
+        cellEl.classList.add(player === 'X' ? 'pulse-x' : 'pulse-o');
+    }
+
+    function renderBoardState() {
+        for (let y = 0; y < 3; y++) {
+            for (let z = 0; z < 3; z++) {
+                for (let x = 0; x < 3; x++) {
+                    const val = state.board[y][z][x];
+                    const cell = cellElements[y][z][x];
+                    const isLast =
+                        state.lastMove !== null &&
+                        state.lastMove[0] === y &&
+                        state.lastMove[1] === z &&
+                        state.lastMove[2] === x;
+
+                    cell.textContent = val;
+                    cell.classList.toggle('occupied', val !== '');
+                    cell.classList.toggle('mark-x', val === 'X');
+                    cell.classList.toggle('mark-o', val === 'O');
+                    cell.classList.toggle('last-move', isLast);
+                    if (val === '') {
+                        cell.classList.remove('pulse-x', 'pulse-o');
+                    }
+                    cell.setAttribute(
+                        'aria-label',
+                        `${LAYER_NAMES[y]} layer, row ${z + 1}, column ${x + 1}${val ? `, ${val}` : ''}`
+                    );
+                }
+            }
+        }
+    }
+
+    function updateScoreboardUI() {
+        dom.scoreX.textContent = String(state.scores.X);
+        dom.scoreO.textContent = String(state.scores.O);
+        dom.scoreCardX.classList.toggle('leading', state.scores.X > state.scores.O);
+        dom.scoreCardO.classList.toggle('leading', state.scores.O > state.scores.X);
+    }
+
+    function updateStatusUI() {
+        dom.statusBanner.classList.toggle('game-over', state.gameOver);
+        if (state.gameOver) {
+            if (state.scores.X > state.scores.O) {
+                dom.statusBanner.textContent = `Game Over — Player X wins ${state.scores.X}–${state.scores.O}!`;
+            } else if (state.scores.O > state.scores.X) {
+                dom.statusBanner.textContent = `Game Over — ${playerName('O')} wins ${state.scores.O}–${state.scores.X}!`;
+            } else {
+                dom.statusBanner.textContent = `Game Over — Draw ${state.scores.X}–${state.scores.O}!`;
+            }
+            return;
+        }
+
+        if (state.isAiThinking) {
+            dom.statusBanner.textContent = `Computer (O) is thinking… • Move ${state.moveCount + 1} / 27`;
+            return;
+        }
+
+        dom.statusBanner.textContent = `${playerName(state.currentPlayer)}'s turn • Move ${state.moveCount + 1} / 27`;
+    }
+
+    function applyLineHighlights() {
+        for (let y = 0; y < 3; y++) {
+            for (let z = 0; z < 3; z++) {
+                for (let x = 0; x < 3; x++) {
+                    cellElements[y][z][x].classList.remove('highlight-x', 'highlight-o');
+                }
+            }
+        }
+        dom.grids.classList.remove('board-highlighting');
+
+        const activePlayer = state.hoveredHighlight || state.pinnedHighlight;
+        dom.scoreCardX.classList.toggle('active-highlight', state.pinnedHighlight === 'X' || state.hoveredHighlight === 'X');
+        dom.scoreCardO.classList.toggle('active-highlight', state.pinnedHighlight === 'O' || state.hoveredHighlight === 'O');
+        dom.scoreCardX.setAttribute('aria-pressed', String(state.pinnedHighlight === 'X'));
+        dom.scoreCardO.setAttribute('aria-pressed', String(state.pinnedHighlight === 'O'));
+
+        if (!activePlayer) {
+            return;
+        }
+        const lines = state.completedLines[activePlayer];
+        if (!lines || lines.length === 0) {
+            return;
+        }
+
+        dom.grids.classList.add('board-highlighting');
+        const cls = activePlayer === 'X' ? 'highlight-x' : 'highlight-o';
+        for (const line of lines) {
+            for (const [y, z, x] of line) {
+                cellElements[y][z][x].classList.add(cls);
+            }
+        }
+    }
+
+    function loadRecentGames() {
+        const games = safeGetSession(STORAGE_KEYS.RECENT_GAMES);
+        return Array.isArray(games) ? games : [];
+    }
+
+    function recordCompletedGame(winner) {
+        const games = loadRecentGames();
+        const entry = {
+            id: Date.now(),
+            mode: state.aiPlayer ? `vs Computer (${state.aiDifficulty})` : '2 Players',
+            starter: state.startingPlayer,
+            scoreX: state.scores.X,
+            scoreO: state.scores.O,
+            winner
+        };
+        games.unshift(entry);
+        if (games.length > MAX_RECENT_GAMES) {
+            games.length = MAX_RECENT_GAMES;
+        }
+        safeSetSession(STORAGE_KEYS.RECENT_GAMES, games);
+        renderSessionPanel();
+    }
+
+    function renderSessionPanel() {
+        const games = loadRecentGames();
+        let xWins = 0;
+        let oWins = 0;
+        let draws = 0;
+
+        for (const g of games) {
+            if (g.winner === 'X') {
+                xWins++;
+            } else if (g.winner === 'O') {
+                oWins++;
+            } else {
+                draws++;
+            }
+        }
+
+        dom.tallyX.textContent = String(xWins);
+        dom.tallyO.textContent = String(oWins);
+        dom.tallyDraw.textContent = String(draws);
+        dom.clearHistoryBtn.disabled = games.length === 0;
+
+        dom.recentGamesList.innerHTML = '';
+        if (games.length === 0) {
+            const emptyLi = document.createElement('li');
+            emptyLi.className = 'recent-empty';
+            emptyLi.textContent = 'No completed games yet this session.';
+            dom.recentGamesList.appendChild(emptyLi);
+            return;
+        }
+
+        for (const g of games) {
+            const li = document.createElement('li');
+            li.className = 'recent-item';
+
+            const left = document.createElement('div');
+            left.className = 'recent-left';
+
+            const pill = document.createElement('span');
+            if (g.winner === 'X') {
+                pill.className = 'winner-pill win-x';
+                pill.textContent = 'X won';
+            } else if (g.winner === 'O') {
+                pill.className = 'winner-pill win-o';
+                pill.textContent = 'O won';
+            } else {
+                pill.className = 'winner-pill win-draw';
+                pill.textContent = 'Draw';
+            }
+
+            const score = document.createElement('span');
+            score.className = 'recent-score';
+            score.textContent = `${g.scoreX} – ${g.scoreO}`;
+
+            left.appendChild(pill);
+            left.appendChild(score);
+
+            const meta = document.createElement('span');
+            meta.className = 'recent-meta';
+            meta.textContent = `${g.mode} · ${g.starter} first`;
+
+            li.appendChild(left);
+            li.appendChild(meta);
+            dom.recentGamesList.appendChild(li);
+        }
+    }
+
+    function saveActiveGame() {
+        if (state.gameOver || state.moveCount === 0) {
+            safeRemoveSession(STORAGE_KEYS.ACTIVE_GAME);
+            return;
+        }
+        safeSetSession(STORAGE_KEYS.ACTIVE_GAME, {
+            board: state.board,
+            currentPlayer: state.currentPlayer,
+            startingPlayer: state.startingPlayer,
+            starterMode: state.starterMode,
+            nextAlternateStarter: state.nextAlternateStarter,
+            aiPlayer: state.aiPlayer,
+            aiDifficulty: state.aiDifficulty,
+            moveCount: state.moveCount,
+            lastMove: state.lastMove
+        });
+    }
+
+    function isValidSavedGame(saved) {
+        if (!saved || typeof saved !== 'object') {
+            return false;
+        }
+        if (!Array.isArray(saved.board) || saved.board.length !== 3) {
+            return false;
+        }
+        let count = 0;
+        for (let y = 0; y < 3; y++) {
+            if (!Array.isArray(saved.board[y]) || saved.board[y].length !== 3) {
+                return false;
+            }
+            for (let z = 0; z < 3; z++) {
+                if (!Array.isArray(saved.board[y][z]) || saved.board[y][z].length !== 3) {
+                    return false;
+                }
+                for (let x = 0; x < 3; x++) {
+                    const v = saved.board[y][z][x];
+                    if (v !== '' && v !== 'X' && v !== 'O') {
+                        return false;
+                    }
+                    if (v !== '') {
+                        count++;
+                    }
+                }
+            }
+        }
+        return (
+            count > 0 &&
+            count < 27 &&
+            (saved.currentPlayer === 'X' || saved.currentPlayer === 'O') &&
+            (saved.startingPlayer === 'X' || saved.startingPlayer === 'O')
+        );
+    }
+
+    function resolveStartingPlayer(advanceAlternate) {
+        if (state.starterMode === 'X' || state.starterMode === 'O') {
+            return state.starterMode;
+        }
+        if (advanceAlternate) {
+            state.nextAlternateStarter = state.nextAlternateStarter === 'X' ? 'O' : 'X';
+        }
+        return state.nextAlternateStarter;
+    }
+
+    function startNewGame({ advanceAlternate = false } = {}) {
+        clearPendingAi();
+        clearColumnGuide();
+
+        state.startingPlayer = resolveStartingPlayer(advanceAlternate);
+        state.board = createEmptyBoard();
+        state.currentPlayer = state.startingPlayer;
+        state.moveCount = 0;
+        state.lastMove = null;
+        state.gameOver = false;
+        state.scores = { X: 0, O: 0 };
+        state.completedLines = { X: [], O: [] };
+        state.pinnedHighlight = null;
+        state.hoveredHighlight = null;
+
+        safeRemoveSession(STORAGE_KEYS.ACTIVE_GAME);
+        syncControlsUI();
+        renderBoardState();
+        updateScoreboardUI();
+        applyLineHighlights();
+        updateStatusUI();
+
+        if (state.aiPlayer && state.currentPlayer === 'O') {
+            scheduleAiMove();
+        }
+    }
+
+    function applyMove(y, z, x, player) {
+        state.board[y][z][x] = player;
+        state.moveCount++;
+        state.lastMove = [y, z, x];
+
+        const newlyCompleted = getCompletedLinesThrough(state.board, y, z, x, player);
+        const result = computeBoardScores(state.board);
+        state.scores = result.scores;
+        state.completedLines = result.completedLines;
+
+        renderBoardState();
+        updateScoreboardUI();
+        applyLineHighlights();
+
+        for (const line of newlyCompleted) {
+            for (const [ly, lz, lx] of line) {
+                triggerCellPulse(cellElements[ly][lz][lx], player);
+            }
+        }
+
+        if (state.moveCount >= 27) {
+            state.gameOver = true;
+            const winner =
+                state.scores.X > state.scores.O
+                    ? 'X'
+                    : state.scores.O > state.scores.X
+                        ? 'O'
+                        : 'Draw';
+            state.nextAlternateStarter = state.startingPlayer === 'X' ? 'O' : 'X';
+            safeRemoveSession(STORAGE_KEYS.ACTIVE_GAME);
+            recordCompletedGame(winner);
+            updateStatusUI();
+            return;
+        }
+
+        state.currentPlayer = player === 'X' ? 'O' : 'X';
+        saveActiveGame();
+        updateStatusUI();
+    }
+
+    function scheduleAiMove() {
+        clearPendingAi();
+        state.isAiThinking = true;
+        updateStatusUI();
+
+        state.aiTimerId = setTimeout(() => {
+            state.aiTimerId = null;
+            state.isAiThinking = false;
+            if (state.gameOver) {
+                return;
+            }
+            const move = chooseAiMove(state.board, state.aiDifficulty, 'O');
+            if (move) {
+                applyMove(move[0], move[1], move[2], 'O');
+            }
+        }, AI_DELAY_MS);
+    }
+
+    function handleCellClick(y, z, x) {
+        if (state.gameOver || state.isAiThinking) {
+            return;
+        }
+        if (state.aiPlayer && state.currentPlayer !== 'X') {
+            return;
+        }
+        if (state.board[y][z][x] !== '') {
+            return;
+        }
+
+        applyMove(y, z, x, state.currentPlayer);
+
+        if (!state.gameOver && state.aiPlayer && state.currentPlayer === 'O') {
+            scheduleAiMove();
+        }
+    }
+
+    function bindEvents() {
+        dom.aiPlay.addEventListener('change', () => {
+            state.aiPlayer = dom.aiPlay.checked;
+            startNewGame();
+        });
+
+        dom.aiDifficulty.addEventListener('change', () => {
+            state.aiDifficulty = dom.aiDifficulty.value;
+            saveActiveGame();
+        });
+
+        dom.firstPlayerSelect.addEventListener('change', () => {
+            state.starterMode = dom.firstPlayerSelect.value;
+            if ((state.moveCount === 0 && !state.isAiThinking) || state.gameOver) {
+                startNewGame();
+            } else {
+                saveActiveGame();
+            }
+        });
+
+        dom.newGameBtn.addEventListener('click', () => {
+            startNewGame({ advanceAlternate: state.moveCount > 0 && !state.gameOver });
+        });
+
+        dom.clearHistoryBtn.addEventListener('click', () => {
+            safeRemoveSession(STORAGE_KEYS.RECENT_GAMES);
+            renderSessionPanel();
+        });
+
+        const wireScoreCard = (card, player) => {
+            card.addEventListener('mouseenter', () => {
+                state.hoveredHighlight = player;
+                applyLineHighlights();
+            });
+            card.addEventListener('mouseleave', () => {
+                state.hoveredHighlight = null;
+                applyLineHighlights();
+            });
+            card.addEventListener('click', () => {
+                state.pinnedHighlight = state.pinnedHighlight === player ? null : player;
+                applyLineHighlights();
+            });
+        };
+
+        wireScoreCard(dom.scoreCardX, 'X');
+        wireScoreCard(dom.scoreCardO, 'O');
+    }
+
+    createBoardDOM();
+    bindEvents();
+    renderSessionPanel();
+
+    const saved = safeGetSession(STORAGE_KEYS.ACTIVE_GAME);
+    if (isValidSavedGame(saved)) {
+        state.board = saved.board;
+        state.currentPlayer = saved.currentPlayer;
+        state.startingPlayer = saved.startingPlayer;
+        state.starterMode = ['alternate', 'X', 'O'].includes(saved.starterMode) ? saved.starterMode : 'alternate';
+        state.nextAlternateStarter = saved.nextAlternateStarter === 'O' ? 'O' : 'X';
+        state.aiPlayer = Boolean(saved.aiPlayer);
+        state.aiDifficulty = ['easy', 'medium', 'hard'].includes(saved.aiDifficulty) ? saved.aiDifficulty : 'medium';
+        state.moveCount = getEmptyCells(state.board).length ? 27 - getEmptyCells(state.board).length : 0;
+        state.lastMove = Array.isArray(saved.lastMove) && saved.lastMove.length === 3 ? saved.lastMove : null;
+
+        const result = computeBoardScores(state.board);
+        state.scores = result.scores;
+        state.completedLines = result.completedLines;
+
+        syncControlsUI();
+        renderBoardState();
+        updateScoreboardUI();
+        applyLineHighlights();
+        updateStatusUI();
+
+        if (state.aiPlayer && state.currentPlayer === 'O') {
+            scheduleAiMove();
+        }
+    } else {
+        startNewGame();
+    }
+}
+
+if (typeof document !== 'undefined') {
+    initApp();
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+        WINNING_LINES,
+        CELL_LINES,
+        POSITIONAL_WEIGHTS,
+        createEmptyBoard,
+        getEmptyCells,
+        computeBoardScores,
+        getCompletedLinesThrough,
+        countNewLines,
+        evaluateCellHeuristic,
+        evaluateBoard,
+        chooseAiMove
+    };
 }

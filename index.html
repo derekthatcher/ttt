@@ -10,14 +10,76 @@
 </head>
 
 <body>
-   <header> <h1>3D Tic Tac Toe</h1>
-    <h4>The most 3-in-a-rows wins.</h4></header>
-    <div class="grid-container" id="grids"></div>
-    <div id="scoreboard">
-        <p>Player X: <span id="scoreX">0</span></p>
-        <p>Player O: <span id="scoreO">0</span></p>
-    </div>
-    <div id="playType"><input type="checkbox" id="aiPlay" name="aiPlay" value="aiPlay">Play Computer</div>
+    <header class="app-header">
+        <h1>3D Tic Tac Toe</h1>
+        <p class="subtitle">Most 3-in-a-rows wins.</p>
+        <p id="statusBanner" class="status-banner" aria-live="polite">Player X's turn &bull; Move 1 / 27</p>
+    </header>
+
+    <main class="game-layout">
+        <section class="controls" aria-label="Game Controls">
+            <label class="control-item control-checkbox" for="aiPlay">
+                <input type="checkbox" id="aiPlay" name="aiPlay">
+                <span>Play Computer</span>
+            </label>
+
+            <label class="control-item" id="difficultyWrap" for="aiDifficulty" hidden>
+                <span>Level</span>
+                <select id="aiDifficulty" name="aiDifficulty">
+                    <option value="easy">Easy</option>
+                    <option value="medium" selected>Medium</option>
+                    <option value="hard">Hard</option>
+                </select>
+            </label>
+
+            <label class="control-item" for="firstPlayerSelect">
+                <span>First</span>
+                <select id="firstPlayerSelect" name="firstPlayerSelect">
+                    <option value="alternate" selected>Alternate</option>
+                    <option value="X">X</option>
+                    <option value="O">O</option>
+                </select>
+            </label>
+
+            <button type="button" id="newGameBtn" class="btn-primary">New Game</button>
+        </section>
+
+        <section id="scoreboard" class="scoreboard" aria-label="Scoreboard">
+            <button type="button" id="scoreCardX" class="score-card score-x" aria-pressed="false" title="Hover or click to highlight X's 3-in-a-rows">
+                <span class="score-label">Player X</span>
+                <span id="scoreX" class="score-value">0</span>
+                <span class="score-hint">Highlight lines</span>
+            </button>
+            <button type="button" id="scoreCardO" class="score-card score-o" aria-pressed="false" title="Hover or click to highlight O's 3-in-a-rows">
+                <span id="labelO" class="score-label">Player O</span>
+                <span id="scoreO" class="score-value">0</span>
+                <span class="score-hint">Highlight lines</span>
+            </button>
+        </section>
+
+        <section class="board-stage" aria-label="3D Tic Tac Toe Board">
+            <div class="grid-container" id="grids"></div>
+        </section>
+
+        <section class="session-panel" aria-label="Session History">
+            <div class="session-header">
+                <div class="session-title-group">
+                    <h2>This Session</h2>
+                    <p class="session-tally">
+                        X: <strong id="tallyX">0</strong>
+                        &middot; O: <strong id="tallyO">0</strong>
+                        &middot; Draws: <strong id="tallyDraw">0</strong>
+                    </p>
+                </div>
+                <button type="button" id="clearHistoryBtn" class="btn-ghost">Clear</button>
+            </div>
+            <ul id="recentGamesList" class="recent-games-list">
+                <li class="recent-empty">No completed games yet this session.</li>
+            </ul>
+        </section>
+    </main>
+
     <script src="script.js"></script>
 </body>
+
 </html>
