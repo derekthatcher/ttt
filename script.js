@@ -7,6 +7,8 @@ const STORAGE_KEYS = {
 };
 const MAX_RECENT_GAMES = 15;
 const AI_DELAY_MS = 260;
+// Probability (0..1) that Medium AI plays an Easy move instead of its best heuristic move
+const MEDIUM_LAPSE_CHANCE = 0.4;
 
 /**
  * Build all 49 winning lines in a 3x3x3 cube using [y, z, x] coordinates:
@@ -355,7 +357,11 @@ function chooseAiMove(board, difficulty = 'medium', aiChar = 'O') {
         return pickRandomItem(topMoves);
     }
 
-    // Medium: heuristic evaluation with positional tie-breaking
+    // Medium: heuristic evaluation with occasional easy-mode lapses
+    if (Math.random() < MEDIUM_LAPSE_CHANCE) {
+        return chooseAiMove(board, 'easy', aiChar);
+    }
+
     let bestScore = -Infinity;
     let bestMoves = [];
     for (const [y, z, x] of empty) {
