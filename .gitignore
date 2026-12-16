@@ -1,1 +1,15 @@
+# --- IDEs, Environment & Tools ---
+.env
+.idea/
+.vscode/
+.phpunit.result.cache
+
+# --- OS Specific ---
 .DS_Store
+.AppleDouble
+.LSOverride
+Icon[[:space:]]
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
