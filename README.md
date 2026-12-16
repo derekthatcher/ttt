@@ -14,7 +14,7 @@ A static 3×3×3 Tic Tac Toe game built with vanilla HTML, CSS, and JavaScript (
 - **First-Player Control**: Choose `Alternate` (swaps starter each game to balance the 14-vs-13 move advantage), `X`, or `O`.
 - **3D Visual Aids**:
   - Distinct colors for **X** and **O** plus a ring on the latest move.
-  - **Column hover guide** highlights the aligned `(x, z)` cells on the other two layers.
+  - **3D path hover guide** highlights every cell sharing a 3-in-a-row winning path with the hovered cell.
   - **Score line highlighter**: hover or click Player X's or Player O's score card to highlight all of their completed 3-in-a-rows across the 3 layers.
 - **Session Storage**:
   - Automatically saves your in-progress board across accidental page refreshes.

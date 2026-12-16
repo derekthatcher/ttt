@@ -490,7 +490,7 @@ function initApp() {
                     cell.setAttribute('aria-label', `${LAYER_NAMES[y]} layer, row ${z + 1}, column ${x + 1}`);
 
                     cell.addEventListener('click', () => handleCellClick(y, z, x));
-                    cell.addEventListener('mouseenter', () => showColumnGuide(y, z, x));
+                    cell.addEventListener('mouseenter', () => showPathGuide(y, z, x));
                     cell.addEventListener('animationend', (event) => {
                         if (event.animationName === 'cell-pulse-x' || event.animationName === 'cell-pulse-o') {
                             cell.classList.remove('pulse-x', 'pulse-o');
@@ -502,27 +502,31 @@ function initApp() {
                 }
             }
 
+            grid.addEventListener('mouseleave', clearPathGuide);
             wrapper.appendChild(grid);
             dom.grids.appendChild(wrapper);
         }
 
-        dom.grids.addEventListener('mouseleave', clearColumnGuide);
+        dom.grids.addEventListener('mouseleave', clearPathGuide);
     }
 
-    function showColumnGuide(hoveredY, z, x) {
-        clearColumnGuide();
-        for (let y = 0; y < 3; y++) {
-            if (y !== hoveredY) {
-                cellElements[y][z][x].classList.add('col-guide');
+    function showPathGuide(hoveredY, hoveredZ, hoveredX) {
+        clearPathGuide();
+        for (const lineIdx of CELL_LINES[hoveredY][hoveredZ][hoveredX]) {
+            for (const [ly, lz, lx] of WINNING_LINES[lineIdx]) {
+                if (ly === hoveredY && lz === hoveredZ && lx === hoveredX) {
+                    continue;
+                }
+                cellElements[ly][lz][lx].classList.add('path-guide');
             }
         }
     }
 
-    function clearColumnGuide() {
+    function clearPathGuide() {
         for (let y = 0; y < 3; y++) {
             for (let z = 0; z < 3; z++) {
                 for (let x = 0; x < 3; x++) {
-                    cellElements[y][z][x].classList.remove('col-guide');
+                    cellElements[y][z][x].classList.remove('path-guide');
                 }
             }
         }
@@ -778,7 +782,7 @@ function initApp() {
 
     function startNewGame({ advanceAlternate = false } = {}) {
         clearPendingAi();
-        clearColumnGuide();
+        clearPathGuide();
 
         state.startingPlayer = resolveStartingPlayer(advanceAlternate);
         state.board = createEmptyBoard();
