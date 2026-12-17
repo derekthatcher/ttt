@@ -11,6 +11,7 @@ A static 3×3×3 Tic Tac Toe game built with vanilla HTML, CSS, and JavaScript (
 ## Features
 
 - **2 Players or vs Computer**: Toggle `Play Computer` and pick `Easy`, `Medium`, or `Hard` (2-ply / endgame 3-ply alpha-beta lookahead).
+- **Strategy Hint**: Click `Hint` on your turn to highlight the Hard engine's recommended move along with a quick breakdown of why it's strong (lines scored, threats blocked, or live lines).
 - **First-Player Control**: Choose `Alternate` (swaps starter each game to balance the 14-vs-13 move advantage), `X`, or `O`.
 - **3D Visual Aids**:
   - Distinct colors for **X** and **O** plus a ring on the latest move.

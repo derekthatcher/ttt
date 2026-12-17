@@ -376,6 +376,93 @@ function chooseAiMove(board, difficulty = 'medium', aiChar = 'O') {
     return pickRandomItem(bestMoves);
 }
 
+function getMoveHint(board, player) {
+    const move = chooseAiMove(board, 'hard', player);
+    if (!move) {
+        return null;
+    }
+
+    const [y, z, x] = move;
+    const opponent = player === 'X' ? 'O' : 'X';
+    const scoreLines = [];
+    const blockLines = [];
+    let setupCount = 0;
+    let denyCount = 0;
+    let liveLines = 0;
+
+    for (const lineIdx of CELL_LINES[y][z][x]) {
+        const line = WINNING_LINES[lineIdx];
+        let playerCount = 0;
+        let oppCount = 0;
+
+        for (const [ly, lz, lx] of line) {
+            if (ly === y && lz === z && lx === x) {
+                continue;
+            }
+            const val = board[ly][lz][lx];
+            if (val === player) {
+                playerCount++;
+            } else if (val === opponent) {
+                oppCount++;
+            }
+        }
+
+        if (oppCount === 0) {
+            liveLines++;
+            if (playerCount === 2) {
+                scoreLines.push(line);
+            } else if (playerCount === 1) {
+                setupCount++;
+            }
+        } else if (playerCount === 0) {
+            liveLines++;
+            if (oppCount === 2) {
+                blockLines.push(line);
+            } else if (oppCount === 1) {
+                denyCount++;
+            }
+        }
+    }
+
+    const totalLines = POSITIONAL_WEIGHTS[y][z][x];
+    const positionLabel =
+        totalLines === 13
+            ? 'Center'
+            : totalLines === 7
+                ? 'Corner'
+                : totalLines === 5
+                    ? 'Face center'
+                    : 'Edge';
+
+    const parts = [];
+    if (scoreLines.length > 0) {
+        parts.push(`Scores +${scoreLines.length} ${scoreLines.length === 1 ? 'line' : 'lines'}`);
+    }
+    if (blockLines.length > 0) {
+        parts.push(`Blocks ${blockLines.length} ${opponent} ${blockLines.length === 1 ? 'line' : 'lines'}`);
+    }
+    if (setupCount > 0) {
+        parts.push(`Creates ${setupCount} ${setupCount === 1 ? 'threat' : 'threats'}`);
+    }
+    if (denyCount > 0 && scoreLines.length === 0 && blockLines.length === 0) {
+        parts.push(`Denies ${denyCount} open ${opponent} ${denyCount === 1 ? 'line' : 'lines'}`);
+    }
+    parts.push(`${positionLabel} (${liveLines}/${totalLines} live lines)`);
+
+    return {
+        coord: move,
+        scoreLines,
+        blockLines,
+        keyLines: [...scoreLines, ...blockLines],
+        setupCount,
+        denyCount,
+        liveLines,
+        totalLines,
+        positionLabel,
+        reason: parts.join(' · ')
+    };
+}
+
 /* ---------------- Browser Controller & Session Storage ---------------- */
 
 function safeGetSession(key) {
@@ -411,6 +498,10 @@ function initApp() {
         difficultyWrap: document.getElementById('difficultyWrap'),
         aiDifficulty: document.getElementById('aiDifficulty'),
         firstPlayerSelect: document.getElementById('firstPlayerSelect'),
+        hintBtn: document.getElementById('hintBtn'),
+        hintBanner: document.getElementById('hintBanner'),
+        hintText: document.getElementById('hintText'),
+        hintDismissBtn: document.getElementById('hintDismissBtn'),
         newGameBtn: document.getElementById('newGameBtn'),
         scoreCardX: document.getElementById('scoreCardX'),
         scoreCardO: document.getElementById('scoreCardO'),
@@ -440,7 +531,8 @@ function initApp() {
         scores: { X: 0, O: 0 },
         completedLines: { X: [], O: [] },
         pinnedHighlight: null,
-        hoveredHighlight: null
+        hoveredHighlight: null,
+        activeHint: null
     };
 
     const cellElements = Array.from({ length: 3 }, () =>
@@ -581,6 +673,7 @@ function initApp() {
     }
 
     function updateStatusUI() {
+        dom.hintBtn.disabled = state.gameOver || state.isAiThinking || (state.aiPlayer && state.currentPlayer === 'O');
         dom.statusBanner.classList.toggle('game-over', state.gameOver);
         if (state.gameOver) {
             if (state.scores.X > state.scores.O) {
@@ -632,6 +725,43 @@ function initApp() {
                 cellElements[y][z][x].classList.add(cls);
             }
         }
+    }
+
+    function clearHint() {
+        state.activeHint = null;
+        renderHint();
+    }
+
+    function renderHint() {
+        for (let y = 0; y < 3; y++) {
+            for (let z = 0; z < 3; z++) {
+                for (let x = 0; x < 3; x++) {
+                    cellElements[y][z][x].classList.remove('hint-target', 'hint-line');
+                }
+            }
+        }
+
+        if (!state.activeHint) {
+            dom.hintBanner.hidden = true;
+            dom.hintText.textContent = '';
+            return;
+        }
+
+        const { coord, keyLines, reason } = state.activeHint;
+        const [hy, hz, hx] = coord;
+
+        for (const line of keyLines) {
+            for (const [ly, lz, lx] of line) {
+                if (ly === hy && lz === hz && lx === hx) {
+                    continue;
+                }
+                cellElements[ly][lz][lx].classList.add('hint-line');
+            }
+        }
+
+        cellElements[hy][hz][hx].classList.add('hint-target');
+        dom.hintText.textContent = `Hint (${LAYER_NAMES[hy]}, R${hz + 1} C${hx + 1}): ${reason}`;
+        dom.hintBanner.hidden = false;
     }
 
     function loadRecentGames() {
@@ -789,6 +919,7 @@ function initApp() {
     function startNewGame({ advanceAlternate = false } = {}) {
         clearPendingAi();
         clearPathGuide();
+        clearHint();
 
         state.startingPlayer = resolveStartingPlayer(advanceAlternate);
         state.board = createEmptyBoard();
@@ -814,6 +945,7 @@ function initApp() {
     }
 
     function applyMove(y, z, x, player) {
+        clearHint();
         state.board[y][z][x] = player;
         state.moveCount++;
         state.lastMove = [y, z, x];
@@ -909,6 +1041,20 @@ function initApp() {
             }
         });
 
+        dom.hintBtn.addEventListener('click', () => {
+            if (state.activeHint) {
+                clearHint();
+                return;
+            }
+            if (state.gameOver || state.isAiThinking || (state.aiPlayer && state.currentPlayer === 'O')) {
+                return;
+            }
+            state.activeHint = getMoveHint(state.board, state.currentPlayer);
+            renderHint();
+        });
+
+        dom.hintDismissBtn.addEventListener('click', clearHint);
+
         dom.newGameBtn.addEventListener('click', () => {
             startNewGame({ advanceAlternate: state.moveCount > 0 && !state.gameOver });
         });
@@ -987,6 +1133,7 @@ if (typeof module !== 'undefined' && module.exports) {
         countNewLines,
         evaluateCellHeuristic,
         evaluateBoard,
-        chooseAiMove
+        chooseAiMove,
+        getMoveHint
     };
 }

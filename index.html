@@ -41,6 +41,7 @@
                 </select>
             </label>
 
+            <button type="button" id="hintBtn" class="btn-secondary">Hint</button>
             <button type="button" id="newGameBtn" class="btn-primary">New Game</button>
         </section>
 
@@ -56,6 +57,11 @@
                 <span class="score-hint">Highlight lines</span>
             </button>
         </section>
+
+        <div id="hintBanner" class="hint-banner" aria-live="polite" hidden>
+            <span id="hintText"></span>
+            <button type="button" id="hintDismissBtn" class="hint-dismiss" aria-label="Dismiss hint">&times;</button>
+        </div>
 
         <section class="board-stage" aria-label="3D Tic Tac Toe Board">
             <div class="grid-container" id="grids"></div>
