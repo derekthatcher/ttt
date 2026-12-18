@@ -19,4 +19,4 @@ A static 3×3×3 Tic Tac Toe game built with vanilla HTML, CSS, and JavaScript (
   - **Score line highlighter**: hover or click Player X's or Player O's score card to highlight all of their completed 3-in-a-rows across the 3 layers.
 - **Session Storage**:
   - Automatically saves your in-progress board across accidental page refreshes.
-  - Tracks up to 15 completed games in **This Session** along with a live `X / O / Draws` tally.
+  - Tracks up to 15 completed games in **This Session** (including hint counts) along with a live `X / O / Draws / Hints` tally.

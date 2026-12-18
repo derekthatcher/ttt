@@ -511,6 +511,7 @@ function initApp() {
         tallyX: document.getElementById('tallyX'),
         tallyO: document.getElementById('tallyO'),
         tallyDraw: document.getElementById('tallyDraw'),
+        tallyHints: document.getElementById('tallyHints'),
         recentGamesList: document.getElementById('recentGamesList'),
         clearHistoryBtn: document.getElementById('clearHistoryBtn')
     };
@@ -532,7 +533,9 @@ function initApp() {
         completedLines: { X: [], O: [] },
         pinnedHighlight: null,
         hoveredHighlight: null,
-        activeHint: null
+        activeHint: null,
+        hintsUsed: 0,
+        hintUsedThisTurn: false
     };
 
     const cellElements = Array.from({ length: 3 }, () =>
@@ -673,6 +676,7 @@ function initApp() {
     }
 
     function updateStatusUI() {
+        dom.hintBtn.textContent = state.hintsUsed > 0 ? `Hint (${state.hintsUsed})` : 'Hint';
         dom.hintBtn.disabled = state.gameOver || state.isAiThinking || (state.aiPlayer && state.currentPlayer === 'O');
         dom.statusBanner.classList.toggle('game-over', state.gameOver);
         if (state.gameOver) {
@@ -777,6 +781,7 @@ function initApp() {
             starter: state.startingPlayer,
             scoreX: state.scores.X,
             scoreO: state.scores.O,
+            hintsUsed: state.hintsUsed,
             winner
         };
         games.unshift(entry);
@@ -792,6 +797,7 @@ function initApp() {
         let xWins = 0;
         let oWins = 0;
         let draws = 0;
+        let totalHints = 0;
 
         for (const g of games) {
             if (g.winner === 'X') {
@@ -801,11 +807,15 @@ function initApp() {
             } else {
                 draws++;
             }
+            if (Number.isFinite(g.hintsUsed) && g.hintsUsed > 0) {
+                totalHints += g.hintsUsed;
+            }
         }
 
         dom.tallyX.textContent = String(xWins);
         dom.tallyO.textContent = String(oWins);
         dom.tallyDraw.textContent = String(draws);
+        dom.tallyHints.textContent = String(totalHints);
         dom.clearHistoryBtn.disabled = games.length === 0;
 
         dom.recentGamesList.innerHTML = '';
@@ -843,9 +853,10 @@ function initApp() {
             left.appendChild(pill);
             left.appendChild(score);
 
+            const hints = Number.isFinite(g.hintsUsed) && g.hintsUsed > 0 ? g.hintsUsed : 0;
             const meta = document.createElement('span');
             meta.className = 'recent-meta';
-            meta.textContent = `${g.mode} · ${g.starter} first`;
+            meta.textContent = `${g.mode} · ${g.starter} first · ${hints} ${hints === 1 ? 'hint' : 'hints'}`;
 
             li.appendChild(left);
             li.appendChild(meta);
@@ -867,7 +878,9 @@ function initApp() {
             aiPlayer: state.aiPlayer,
             aiDifficulty: state.aiDifficulty,
             moveCount: state.moveCount,
-            lastMove: state.lastMove
+            lastMove: state.lastMove,
+            hintsUsed: state.hintsUsed,
+            hintUsedThisTurn: state.hintUsedThisTurn
         });
     }
 
@@ -931,6 +944,8 @@ function initApp() {
         state.completedLines = { X: [], O: [] };
         state.pinnedHighlight = null;
         state.hoveredHighlight = null;
+        state.hintsUsed = 0;
+        state.hintUsedThisTurn = false;
 
         safeRemoveSession(STORAGE_KEYS.ACTIVE_GAME);
         syncControlsUI();
@@ -946,6 +961,7 @@ function initApp() {
 
     function applyMove(y, z, x, player) {
         clearHint();
+        state.hintUsedThisTurn = false;
         state.board[y][z][x] = player;
         state.moveCount++;
         state.lastMove = [y, z, x];
@@ -1049,6 +1065,12 @@ function initApp() {
             if (state.gameOver || state.isAiThinking || (state.aiPlayer && state.currentPlayer === 'O')) {
                 return;
             }
+            if (!state.hintUsedThisTurn) {
+                state.hintsUsed++;
+                state.hintUsedThisTurn = true;
+                saveActiveGame();
+                updateStatusUI();
+            }
             state.activeHint = getMoveHint(state.board, state.currentPlayer);
             renderHint();
         });
@@ -1098,6 +1120,8 @@ function initApp() {
         state.aiDifficulty = ['easy', 'medium', 'hard'].includes(saved.aiDifficulty) ? saved.aiDifficulty : 'medium';
         state.moveCount = getEmptyCells(state.board).length ? 27 - getEmptyCells(state.board).length : 0;
         state.lastMove = Array.isArray(saved.lastMove) && saved.lastMove.length === 3 ? saved.lastMove : null;
+        state.hintsUsed = Number.isInteger(saved.hintsUsed) && saved.hintsUsed >= 0 ? saved.hintsUsed : 0;
+        state.hintUsedThisTurn = Boolean(saved.hintUsedThisTurn);
 
         const result = computeBoardScores(state.board);
         state.scores = result.scores;
